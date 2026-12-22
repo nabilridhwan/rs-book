@@ -1,0 +1,7 @@
+Results for "for" in poem.txt
+
+8	For I was best
+17	I searched for a tube
+23	And therefore be in lust
+
+3/23 line(s) found -> (13%)
