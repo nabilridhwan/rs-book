@@ -1,6 +1,15 @@
-use std::{env, fs, io::ErrorKind, process};
+use std::{
+    env, fs,
+    io::{ErrorKind, stdout},
+    process,
+};
 
-fn main() {
+use crossterm::{
+    execute,
+    style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor},
+};
+
+fn main() -> std::io::Result<()> {
     let args: Vec<String> = env::args().collect();
 
     let config = Config::new(args).unwrap_or_else(|err| {
@@ -25,8 +34,25 @@ fn main() {
 
     println!("Results for \"{}\" in {}\n", config.query, config.filename,);
 
-    for (line_number, content) in res {
-        println!("{:}\t{:}", line_number, content);
+    for (line_number, content, matches) in res {
+        print!("{line_number}\t");
+
+        let mut last_end = 0;
+
+        for (start, end) in matches {
+            print!("{}", &content[last_end..start]);
+
+            execute!(
+                stdout(),
+                SetBackgroundColor(Color::Red),
+                Print(&content[start..end]),
+                ResetColor
+            )?;
+
+            last_end = end;
+        }
+
+        println!("{}", &content[last_end..]);
     }
 
     println!(
@@ -34,7 +60,9 @@ fn main() {
         len,
         contents.len(),
         calc_percentage(len, contents.len())
-    )
+    );
+
+    Ok(())
 }
 
 fn calc_percentage(p1: usize, p2: usize) -> f64 {
@@ -59,10 +87,49 @@ fn read_file_and_line_number(path: &str) -> Result<Vec<(usize, String)>, MiniGre
     Ok(res)
 }
 
-fn search_for<'a>(query: &str, contents: &'a [(usize, String)]) -> Vec<&'a (usize, String)> {
+/**
+Searches for match(es) of query, case insensitive
+Returns a Vec of line number, the line content and also an inner Vector containing (usize, usize) which is the start and end index of the matches in the singular line
+
+# Examples
+
+```rs
+    let contents = vec![
+       (1, "I love Rust.".to_string()),
+       (2, "Rust is fast. Rust is fun.".to_string()),
+       (3, "Hello, world!".to_string()),
+   ];
+
+   let results = search_for("rust", &contents);
+
+   println!("{results:#?}");
+
+   assert_eq!(results.len(), 2)
+
+```
+*/
+fn search_for(
+    query: &str,
+    contents: &[(usize, String)],
+) -> Vec<(usize, String, Vec<(usize, usize)>)> {
+    let query = query.to_lowercase();
+
     contents
-        .into_iter()
-        .filter(|(_, line)| line.to_lowercase().contains(&query.to_lowercase()))
+        .iter()
+        .filter_map(|(line_number, line)| {
+            let line_lower = line.to_lowercase();
+
+            let matches: Vec<(usize, usize)> = line_lower
+                .match_indices(&query)
+                .map(|(start, matched)| (start, start + matched.len()))
+                .collect();
+
+            if matches.is_empty() {
+                None
+            } else {
+                Some((*line_number, line.clone(), matches))
+            }
+        })
         .collect()
 }
 
