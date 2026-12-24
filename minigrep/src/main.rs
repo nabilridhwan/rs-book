@@ -6,7 +6,7 @@ use std::{
 
 use crossterm::{
     execute,
-    style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor},
+    style::{Color, Print, ResetColor, SetBackgroundColor},
 };
 
 fn main() -> std::io::Result<()> {
@@ -20,7 +20,7 @@ fn main() -> std::io::Result<()> {
         process::exit(1);
     });
 
-    let contents = read_file_and_line_number(&config.filename).unwrap_or_else(|err| {
+    let content_by_line = get_line_number_and_content(&config.filename).unwrap_or_else(|err| {
         match err {
             MiniGrepError::FileNotFoundError => eprintln!("File not found!"),
             _ => eprintln!("Unknown error while reading file"),
@@ -29,27 +29,36 @@ fn main() -> std::io::Result<()> {
         process::exit(1)
     });
 
-    let res = search_for(&config.query, &contents);
-    let len = res.len();
+    let matching_results = search_for(&config.query, &content_by_line);
+    print_results(&config, &content_by_line, &matching_results);
 
-    println!("Results for \"{}\" in {}\n", config.query, config.filename,);
+    Ok(())
+}
 
-    for (line_number, content, matches) in res {
+fn print_results<'a>(
+    config: &Config,
+    contents: &[(usize, String)],
+    results: &'a [(usize, &str, Vec<(usize, usize)>)],
+) {
+    println!("Results for \"{}\" in {}\n", config.query, config.filename);
+    let len = results.len();
+
+    for (line_number, content, matches) in results {
         print!("{line_number}\t");
 
         let mut last_end = 0;
 
-        for (start, end) in matches {
-            print!("{}", &content[last_end..start]);
+        for (start, end) in matches.into_iter() {
+            print!("{}", &content[last_end..*start]);
 
             execute!(
                 stdout(),
                 SetBackgroundColor(Color::Red),
-                Print(&content[start..end]),
+                Print(&content[*start..*end]),
                 ResetColor
-            )?;
+            );
 
-            last_end = end;
+            last_end = *end;
         }
 
         println!("{}", &content[last_end..]);
@@ -61,8 +70,6 @@ fn main() -> std::io::Result<()> {
         contents.len(),
         calc_percentage(len, contents.len())
     );
-
-    Ok(())
 }
 
 fn calc_percentage(p1: usize, p2: usize) -> f64 {
@@ -73,18 +80,17 @@ fn calc_percentage(p1: usize, p2: usize) -> f64 {
     }
 }
 
-fn read_file_and_line_number(path: &str) -> Result<Vec<(usize, String)>, MiniGrepError> {
+fn get_line_number_and_content(path: &str) -> Result<Vec<(usize, String)>, MiniGrepError> {
     let contents = fs::read_to_string(path).map_err(|err| match err.kind() {
         ErrorKind::NotFound => MiniGrepError::FileNotFoundError,
         _ => MiniGrepError::FileReadError,
     })?;
 
-    let mut res: Vec<(usize, String)> = vec![];
-    for (line, content) in contents.lines().enumerate() {
-        res.push((line + 1, content.into()));
-    }
-
-    Ok(res)
+    Ok(contents
+        .lines()
+        .enumerate()
+        .map(|(line, content)| (line + 1, content.to_string()))
+        .collect())
 }
 
 /**
@@ -108,10 +114,10 @@ Returns a Vec of line number, the line content and also an inner Vector containi
 
 ```
 */
-fn search_for(
+fn search_for<'a>(
     query: &str,
-    contents: &[(usize, String)],
-) -> Vec<(usize, String, Vec<(usize, usize)>)> {
+    contents: &'a [(usize, String)],
+) -> Vec<(usize, &'a str, Vec<(usize, usize)>)> {
     let query = query.to_lowercase();
 
     contents
@@ -127,7 +133,7 @@ fn search_for(
             if matches.is_empty() {
                 None
             } else {
-                Some((*line_number, line.clone(), matches))
+                Some((*line_number, line.as_str(), matches))
             }
         })
         .collect()
